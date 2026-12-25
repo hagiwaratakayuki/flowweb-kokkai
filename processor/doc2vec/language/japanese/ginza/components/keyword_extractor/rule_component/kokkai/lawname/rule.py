@@ -22,7 +22,7 @@ from data_loader.kokkai import DTO
 from doc2vec.base.protocol.sentiment import SentimentResult
 from doc2vec.spacy.components.keyword_extractor.protocol import ExtractResultDTO, KeywordExtractRule
 from doc2vec.language.japanese.ginza.components.keyword_extractor.rule_component.kokkai.discussion_context import DiscussionContext
-from doc2vec.language.japanese.ginza.components.keyword_extractor.rule_component.kokkai.lawname.chapter import extract_chapter_expressions, 章としての区分を表す単語
+from doc2vec.language.japanese.ginza.components.keyword_extractor.rule_component.kokkai.lawname.chapter import extract_chapter_expressions, chapter_level_word
 from doc2vec.language.japanese.ginza.components.keyword_extractor.rule_component.kokkai.lawname.dtos import LawDTO, LawDTOList
 from doc2vec.language.japanese.ginza.components.keyword_extractor.rule_component.kokkai.lawname.types import IsCountChapterFlag, カタカナ章表現を示すフラグ
 from doc2vec.spacy.components.nlp.loader import load_matcher
@@ -30,13 +30,13 @@ from doc2vec.spacy.components.nlp.loader import load_matcher
 
 zerogetter = itemgetter(0)
 グループ分け単語 = set('編章節款目')
-章とグループ分けの単語 = set(章としての区分を表す単語) | グループ分け単語
-区分の最大深さ = len(章としての区分を表す単語) - 1
+章とグループ分けの単語 = set(chapter_level_word) | グループ分け単語
+区分の最大深さ = len(chapter_level_word) - 1
 カナ区分の深さ = 区分の最大深さ + 1
 
 章区分を表すパターンと分割パターンのペアのリスト = [
-    (re.compile(r'(第?\d[' + 章としての区分を表す単語 + r'の、]*)+\p{Katakana}*'),
-     re.compile(r'(\d+|の、?\p{Katakana}+)([' + 章としての区分を表す単語 + r'、]?)'),)
+    (re.compile(r'(第?\d[' + chapter_level_word + r'の、]*)+\p{Katakana}*'),
+     re.compile(r'(\d+|の、?\p{Katakana}+)([' + chapter_level_word + r'、]?)'),)
 
 ]
 
@@ -118,6 +118,9 @@ class Cursor:
         return False
 
 
+別扱いの法律名 = {'アイヌ新法', '活火山法', '商法'}
+
+
 class ChaptersAndTokens:
     def __init__(self) -> None:
         self.tokens = deque()
@@ -155,7 +158,6 @@ class Rule(KeywordExtractRule):
 
         if law_count == standard_phrase_count:
             return results
-        商売の方法または金商法の略称の一部としての商法である = False
 
         target_tokens = deque()
 
@@ -212,7 +214,7 @@ class Rule(KeywordExtractRule):
 
         ryakusyou_index = [EqInShorter(ry) for ry in 略称の可能性があるもののリスト]
         発見された正式名称のリスト = [
-            canditate for canditate in canditates_set if canditate in doc.text and canditate not in ryakusyou_index]
+            canditate for canditate in canditates_set if canditate in doc.text and canditate not in ryakusyou_index and canditate not in 別扱いの法律名]
 
         正式名称のインデックス = [EqInShorter(正式名称)
                        for 正式名称 in 発見された正式名称のリスト]
@@ -220,14 +222,12 @@ class Rule(KeywordExtractRule):
         法律名の略称のリスト = [
             canditate for canditate in 略称の可能性があるもののリスト if canditate not in 正式名称のインデックス]
         for 法律名の略称 in 法律名の略称のリスト:
-            if 法律名の略称 == アイヌ新法 or 法律名の略称 == 活火山法:
+            if 法律名の略称 in 別扱いの法律名:
                 continue
 
             reverse_dict[略称と正式名称の対応表[法律名の略称]].add(法律名の略称)
-        if "商法" in 発見された正式名称のリスト:
-
-            商売の方法または金商法の略称の一部としての商法である |= 商売の方法または金商法の略称の一部としての商法を表すパターン.search(
-                doc.text) is not None
+        if "商法" in doc.text and doc.text.count('商法') != len(商売の方法または金商法の略称の一部としての商法を表すパターン.findall(doc.text)):
+            発見された正式名称のリスト.append('商法')
 
         for 法律名 in 発見された正式名称のリスト:
             self._set_law_positions(doc, law_list=law_list, lawname=法律名)
@@ -236,11 +236,6 @@ class Rule(KeywordExtractRule):
             法律の正式名称 = 略称と正式名称の対応表[法律名の略称]
             self._set_law_positions(
                 doc=doc, law_list=law_list, lawname=法律の正式名称, face=法律名の略称)
-
-        # line_laws.extend((m.group(0), m.start(), section_rank[m.group(1)], )
-        #             )
-
-        is_context_added = False
 
         if law_list.len == 0:
             is_context_exist, 法律名 = self.context.get_data(dto=dto)
@@ -264,3 +259,15 @@ class Rule(KeywordExtractRule):
             # 結果への反映処理
 
         return results
+
+    def _set_law_positions(self, text: str, law_list: List, lawname, face=''):
+
+        _face = face or lawname
+        start = text.find(_face)
+        law_result = []
+
+        while start != -1:
+            law_result.append(start)
+            law_list.append(LawDTO(lawname, start=start, face=face))
+            start = text.find(_face, start + 1)
+        return law_result

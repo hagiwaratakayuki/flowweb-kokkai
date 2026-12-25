@@ -531,7 +531,7 @@ class Rule(KeywordExtractRule):
             現在の章表現 = results[-1]
         return True, 現在の章表現, 末尾はカナ表現か
 
-    def _set_law_positions(self, text, law_list: List, lawname, face=''):
+    def _set_law_positions(self, text: str, law_list: List, lawname, face=''):
 
         _face = face or lawname
         start = text.find(_face)
