@@ -3,6 +3,7 @@ from collections import defaultdict
 from operator import is_, le
 from pydoc import doc
 import re
+from sqlite3 import connect
 from turtle import mode
 from typing import Iterator, List, Optional, Set, Tuple, Union, Any
 
@@ -38,13 +39,23 @@ def get_chapter_numbers(doc: Doc):
     checked = set()
     link_map = defaultdict(set)
     token_path_id = -1
+    """"
+    塊に分ける→つながりをみる
+    ROOTに直結するか?　でROOTをカット
+    代名詞でつながり
+    『の』で倒置をチェック
+    ancestorsの途中の指示代名詞もチェック
+
+    """
     # tokenからancestorを辿ってパス生成
     # 番号またはイロハを表すトークンを取得してパスを表現
-    # 辿っている最中に並列語や指示代名詞(の以外のこそあど)あったら並列化(そのまま分岐)
-    # ループ中に並列語や指示代名詞(の以外のこそあど)があったら並列化(伸びている先を付け替える)
-    # ルートに開始地点が一番近いパスを選び
+    # 分岐のパターン　現在のパスの最後の一つをけずってから追加するか否か。acncestorパスにある→並行ならば削る。それ以外はカット
+    # 代名詞を見つけたら、一番近い名詞か番号に繋ぐ。childrenが『の』か句読点に繋がれば削らない。ancestorを辿る
+    # 　判定はpunctでない最後が『の』か『が』
 
     for token in doc:
+        if token.dep_ == 'ROOT':
+            root_token = token
 
         if token in checked:
             continue
@@ -57,9 +68,24 @@ def get_chapter_numbers(doc: Doc):
         token_path = TokenPath()
         token_paths.append(TokenPath)
         token_path_id += 1
+        right_before_root: Optional[Token] = None
+        root: Optional[Token] = None
+        is_include_root = False
 
         for ancestor in token.ancestors:
             checked.add(ancestor)
+            if ancestor.dep_ != 'ROOT':
+                right_before_root = token
+            else:
+                root = ancestor
+                if right_before_root != None:
+                    children_index_tuple = tuple(
+                        [child.i for child in right_before_root.children if child.idx > right_before_root])
+                    just_before_to_root_index_tuple = tuple(
+                        range(right_before_root.i + 1, root.i))
+                    is_include_root = children_index_tuple == just_before_to_root_index_tuple
+                if not is_include_root:
+                    continue
             chapter_count = None
 
             if _check_is_chapter(ancestor):
@@ -98,14 +124,6 @@ def _check_is_chapter(token: Token):
 
     return True
 
-
-"""
-これ	ここ	こちら（こっち）		この	こう	こんな
-それ	其れ	其処	そちら　そっち	其の	そう	そんな
-ア系列	あれ	あそこ	あちら　あっち	あなた	あやつ（あいつ）	あの	ああ	あんな
-ド系列	どれ	どこ	どちら　どっち）	どなた	どやつ（どいつ）	どの	どう	どんな
-カ系列	かれ	かしこ		かなた	かやつ（きゃつ）	かの
-"""
 
 pararell_meaning_word = {'複', '乃至', 'と', '叉', '又'}
 

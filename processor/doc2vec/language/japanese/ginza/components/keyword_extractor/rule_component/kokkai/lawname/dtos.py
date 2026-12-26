@@ -1,7 +1,7 @@
 
 
 from operator import attrgetter
-from spacy.tokens import Span
+from spacy.tokens import Span, Token
 from typing import List, Set, Union
 
 from .types import CountChapterType, カタカナ章表現の型
@@ -12,11 +12,11 @@ class LawDTO:
     is_reverse: bool
     face: str
     name: str
-    chapter_canditates: List[Union[CountChapterType, カタカナ章表現の型]]
     len: int
     end: int
     is_guess: bool
     tokens: Span
+    root: Set[Token]
 
     def __init__(self, name, start, face='', is_guess=False, end=None):
         self.name = name
@@ -24,6 +24,7 @@ class LawDTO:
         self.face = face
         self.is_reverse = False
         self.len = len(self.get_face())
+        self.root = set()
 
         if end == None:
 
@@ -38,10 +39,6 @@ class LawDTO:
 
     def is_chapter_exist(self):
         return len(self.chapter_canditates) > 0
-
-    def get_chapters(self) -> List:
-        # TODO 章表現の抽出を実装
-        pass
 
 
 startkey = attrgetter('start')

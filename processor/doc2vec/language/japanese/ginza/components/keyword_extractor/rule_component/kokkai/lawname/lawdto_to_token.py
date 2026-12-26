@@ -8,9 +8,6 @@ from .dtos import LawDTO, LawDTOList
 
 def link_law_and_token(doc: Doc, law_dto_list: LawDTOList):
     law_dto_list.rewind()
-    token_to_law: Dict[Token, LawDTO] = {}
-
-    lawname_to_token: DefaultDict[str, Set[Token]] = defaultdict(set)
 
     while law_dto_list.step():
         law_dto = law_dto_list.now
@@ -23,7 +20,5 @@ def link_law_and_token(doc: Doc, law_dto_list: LawDTOList):
         law_dto.tokens = span
 
         for token in span:
-
-            token_to_law[token] = law_dto
-            lawname_to_token[law_dto.name].add(token)
-    return token_to_law, lawname_to_token
+            root = list(token.ancestors)[-1]
+            law_dto.root.add(root)
