@@ -4,8 +4,9 @@ from operator import is_, le
 from pydoc import doc
 import re
 from sqlite3 import connect
+import token
 from turtle import mode
-from typing import Iterator, List, Optional, Set, Tuple, Union, Any
+from typing import Dict, Iterator, List, Optional, Set, Tuple, Union, Any
 
 from ginza import children
 from regex import T
@@ -23,10 +24,51 @@ chapter_grouping_word = set('編章節款目')
 
 chapter_level_word = "条項号"
 最大深さ = len(chapter_level_word)  # 条項号+イロハ
-章の区分と数値の変換表 = {chapter_level_word[i]: i for i in range(len(chapter_level_word))}
+章の区分と数値の変換表 = {chapter_level_word[i]               : i for i in range(len(chapter_level_word))}
 カタカナ一文字 = {'イ', 'ロ', 'ハ', 'ニ', 'ホ', 'ヘ', 'ト', 'チ', 'リ', 'ヌ', 'ル', 'ヲ', 'ワ', 'カ', 'ヨ', 'タ', 'レ', 'ソ', 'ツ', 'ネ', 'ナ', 'ラ', 'ム',
            'ウ', 'ヰ', 'ノ', 'オ', 'ク', 'ヤ', 'マ', 'ケ', 'フ', 'コ', 'エ', 'テ', 'ア', 'サ', 'キ', 'ユ', 'メ', 'ミ', 'シ', 'ヱ', 'ヒ', 'モ', 'セ', 'ス', 'ン'}
 chapter_level_set = set(chapter_level_word)
+
+
+class TokenPathNodes:
+    nodes: List[Token]
+
+    def __init__(self) -> None:
+        self.nodes = []
+
+    def get_chapter_exprssion
+
+
+class TokenPath(TokenPathNodes):
+    linked_path: Optional[TokenPathNodes]
+    is_swap_tail: bool
+
+    def __init__(self, linked_path: Optional[TokenPathNodes] = None) -> None:
+        self.linked_path = linked_path
+        self.is_swap_tail = False
+        super().__init__()
+
+
+class DocCursor:
+    def __init__(self, doc: Doc) -> None:
+        self.doc = doc
+        self.limit = len(doc) - 1
+        self.index = 0
+
+    def has_next(self, step=0):
+        return self.index + step <= self.limit
+
+    def is_exist_next_next(self, token: Token):
+        return token.i <= self.limit
+
+    def step(self):
+        token = self.doc[self.index]
+        self.index += 1
+        return token
+
+    # ループのなかで、常にstepの後、has_nextとセットで呼ばれるのが前提
+    def get_next(self):
+        return self.doc[self.index]
 
 
 def extract_chapter_expressions(doc: Doc, law_dto_list: LawDTOList, model_name):
@@ -34,86 +76,125 @@ def extract_chapter_expressions(doc: Doc, law_dto_list: LawDTOList, model_name):
 
 
 def get_chapter_numbers(doc: Doc):
-    token_paths = []
+    token_path_list = []
 
     checked = set()
-    link_map = defaultdict(set)
-    token_path_id = -1
-    """"
-    塊に分ける→つながりをみる
-    ROOTに直結するか?　でROOTをカット
-    代名詞でつながり
-    『の』で倒置をチェック
-    ancestorsの途中の指示代名詞もチェック
 
-    """
-    # tokenからancestorを辿ってパス生成
-    # 番号またはイロハを表すトークンを取得してパスを表現
-    # 分岐のパターン　現在のパスの最後の一つをけずってから追加するか否か。acncestorパスにある→並行ならば削る。それ以外はカット
-    # 代名詞を見つけたら、一番近い名詞か番号に繋ぐ。childrenが『の』か句読点に繋がれば削らない。ancestorを辿る
-    # 　判定はpunctでない最後が『の』か『が』
+    is_parallel = False
+    parallel_expression_targets = set()
 
-    for token in doc:
+    root_to_path_map: Dict[Token, List[Token]] = {}
+    token_path_list = []
+
+    targeting_path: Optional[TokenPath] = None
+    root: Optional[Token] = None
+    just_right_root: Optional[Token] = None
+    doc_cursor = DocCursor(doc)
+    while doc_cursor.has_next():
+        token = doc_cursor.step()
         if token.dep_ == 'ROOT':
-            root_token = token
+            is_parallel = False
+            just_right_root = root
+
+            parallel_expression_targets = set()
+
+            targeting_path = None
+            root = None
+
+            continue
+        if root == None and token.head != just_right_root:
+            root = _get_token_belongs_root(token)
 
         if token in checked:
             continue
+        chapter_token = None
+        if _check_is_chapter_number(token):
+            chapter_token = token
+        else:
+            chapter_token
 
-        # ここにこそあど分岐チェック
+        # 　ここに分岐チェック
 
-        if not _check_is_chapter(token):
-            continue
+        if targeting_path == None:
+            targeting_path = TokenPath()
 
-        token_path = TokenPath()
-        token_paths.append(TokenPath)
-        token_path_id += 1
+        else:
+
+            targeting_path = TokenPath(linked_path=targeting_path)
+            targeting_path.is_swap_tail = token in parallel_expression_targets
+        token_path_list.append(targeting_path)
+
         right_before_root: Optional[Token] = None
         root: Optional[Token] = None
         is_include_root = False
 
         for ancestor in token.ancestors:
             checked.add(ancestor)
+            if ancestor.pos_ == 'PRON':
+                if not doc_cursor.has_next():
+                    break
+                if doc[ancestor.i + 1].text == 'と':
+                    targeting_path
+                    break
+
             if ancestor.dep_ != 'ROOT':
-                right_before_root = token
+                right_before_root = ancestor
             else:
                 root = ancestor
                 if right_before_root != None:
-                    children_index_tuple = tuple(
-                        [child.i for child in right_before_root.children if child.idx > right_before_root])
-                    just_before_to_root_index_tuple = tuple(
-                        range(right_before_root.i + 1, root.i))
-                    is_include_root = children_index_tuple == just_before_to_root_index_tuple
+                    between_children = [
+                        child for child in right_before_root.children if child.idx > right_before_root]
+
+                    if len(between_children) == root.idx - right_before_root.idx - 1:
+                        for between_child in between_children:
+                            if between_child.dep_ != 'punct' and between_child.text.find('第') != 0:
+                                is_include_root = True
                 if not is_include_root:
                     continue
-            chapter_count = None
+            chapter_token = None
 
-            if _check_is_chapter(ancestor):
-                chapter_count = ancestor
+            if _check_is_chapter_number(ancestor):
+                chapter_token = ancestor
             elif _check_token_is_chapter_word(ancestor):
                 canditate = doc[ancestor.i - 1]
-                if canditate != token and _check_is_chapter(canditate):
-                    chapter_count = canditate
+                if canditate != token and _check_is_chapter_number(canditate):
+                    chapter_token = canditate
+
             elif ancestor.dep_ == 'nsubj':
                 index = ancestor.i - 1
+
+                is_all_chapter_or_independent_token = True
                 while index > -1:
                     check_target = doc[index]
                     index -= 1
-                    if check_target.dep_ != 'compound':
+                    if check_target.dep_ != 'compound' or check_target in checked:
                         break
-                    if _check_is_chapter(check_target):
-                        chapter_count = token
-                # ここで並行チェック
+                    checked.add(check_target)
+                    is_chapter = _check_is_chapter_number(check_target)
+                    is_all_chapter_or_independent_token &= (
+                        is_chapter or _check_token_is_chapter_word(check_target))
 
-            if chapter_count != None:
-                token_path.path.append(ancestor)
-                link_map[ancestor].add(token_path_id)
+                    if is_chapter:
+                        chapter_token = token
+                        break
+                if not is_all_chapter_or_independent_token:
+                    chapter_token = None
 
-    # token_pathsのジャンプチェック実装
+            if chapter_token != None:
+                targeting_path.nodes.append(ancestor)
 
 
-def _check_is_chapter(token: Token):
-    if token.pos_ != 'NUM' and token.text not in カタカナ一文字:
+def _get_token_belongs_root(token: Token):
+    if token.dep_ == 'ROOT':
+        return token
+    return list(token.ancestors)
+
+# token
+
+
+def _check_is_chapter_number(token: Token, doc_cursor: DocCursor):
+
+    if token.pos_ != 'NUM' and token.text not in カタカナ一文字 and token.norm_ != '〇':
         return False
     if token.text == '百' and token.doc.text[token.idx:token.idx + 5] == '百条委員会':
         return False
@@ -125,11 +206,30 @@ def _check_is_chapter(token: Token):
     return True
 
 
-pararell_meaning_word = {'複', '乃至', 'と', '叉', '又'}
+# 次のトークンをチェックして、
+def _check_next_token(doc_cursor: DocCursor, ste):
+    if not doc_cursor.has_next():
+        return False, True
+    next_token = doc_cursor.get_next()
+    if next_token.pos_ == 'case':
+        return token, next_token.norm_ == 'と',
+    if next_token.pos_ == 'punct' and next_token.norm_ != '。':
+
+
+pararell_meaning_word = {'乃至', '叉', '又', '並び'}
 
 
 def _check_token_is_cc(token: Token):
-    return token.dep_ == 'cc' or token.norm_ in pararell_meaning_word
+
+    return token.dep_ == 'cc'
+
+
+def _check_token_is_pararell_meaning_word(token: Token):
+    return token.norm_ in pararell_meaning_word
+
+
+def _check_token_is_pararell_case(token: Token):
+    return token.text == 'と'
 
 
 chapter_word_set = chapter_level_set | chapter_grouping_word
@@ -137,10 +237,3 @@ chapter_word_set = chapter_level_set | chapter_grouping_word
 
 def _check_token_is_chapter_word(token: Token):
     return token.norm_ in chapter_word_set or token.text in chapter_word_set
-
-
-class TokenPath:
-    path: List[Token]
-
-    def __init__(self) -> None:
-        self.path = []

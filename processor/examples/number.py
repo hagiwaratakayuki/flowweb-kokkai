@@ -7,11 +7,15 @@ from collections import defaultdict
 frames = defaultdict(lambda: 0)  # 依存関係の出現頻度を格納
 sentences = set()  # 重複文検出用のset
 # print([(token.lemma_, token.orth_, token.norm_,) for token in nlp("スーパー三百一条")])
-fin = "憲法の5ですね、あるいは4の、第3、これと民法の3ですが"
+fin = "鼻が長いんだ、象は。"
 print(fin)
 print([t.norm_ for t in nlp(fin)])
-for token in nlp(fin):
+doc = nlp(fin)
 
-    print(token, '(', token.pos_, token.dep_, ')', '->', token.head)
+
+for token in doc:
+
+    print(token, '(', token.pos_, token.dep_, ')',
+          '->', token.head, token.pos_, token.norm_)
     print('ancestors:', [(a.norm_, a.pos_, a.dep_) for a in token.ancestors])
     print('children:', [(c.norm_, c.pos_, c.dep_) for c in token.children])
