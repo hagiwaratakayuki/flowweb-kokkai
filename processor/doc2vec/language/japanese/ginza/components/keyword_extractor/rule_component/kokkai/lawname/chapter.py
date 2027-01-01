@@ -24,7 +24,7 @@ chapter_grouping_word = set('編章節款目')
 
 chapter_level_word = "条項号"
 最大深さ = len(chapter_level_word)  # 条項号+イロハ
-章の区分と数値の変換表 = {chapter_level_word[i]: i for i in range(len(chapter_level_word))}
+章の区分と数値の変換表 = {chapter_level_word[i]               : i for i in range(len(chapter_level_word))}
 カタカナ一文字 = {'イ', 'ロ', 'ハ', 'ニ', 'ホ', 'ヘ', 'ト', 'チ', 'リ', 'ヌ', 'ル', 'ヲ', 'ワ', 'カ', 'ヨ', 'タ', 'レ', 'ソ', 'ツ', 'ネ', 'ナ', 'ラ', 'ム',
            'ウ', 'ヰ', 'ノ', 'オ', 'ク', 'ヤ', 'マ', 'ケ', 'フ', 'コ', 'エ', 'テ', 'ア', 'サ', 'キ', 'ユ', 'メ', 'ミ', 'シ', 'ヱ', 'ヒ', 'モ', 'セ', 'ス', 'ン'}
 chapter_level_set = set(chapter_level_word)
@@ -67,7 +67,8 @@ def get_chapter_numbers(doc: Doc):
     targeting_path: Optional[TokenPath] = None
     root: Optional[Token] = None
     just_right_root: Optional[Token] = None
-
+    skip_count = 0
+    just_right_root_include_path = None
     for token in doc:
 
         if token.dep_ == 'ROOT':
@@ -82,16 +83,26 @@ def get_chapter_numbers(doc: Doc):
             continue
         if root == None and token.head != just_right_root:
             root = _get_token_belongs_root(token)
-
+        if skip_count > 0:
+            skip_count -= 1
+            continue
         if token in checked:
             continue
-        chapter_token = None
-        if _check_is_chapter_number(token):
-            chapter_token = token
-        else:
-            chapter_token
+        chapter_number_token = None
 
-        # 　ここに分岐チェック
+        skip_count, is_chapter, is_parallel_forward, is_reversible = _check_is_chapter_number(
+            token)
+        if not is_chapter:
+            skip_count, is_parallel_before, belong_root = _check_paralell_in_loop(
+                token)
+            if not is_parallel_before:
+                continue
+            if (root == None and belong_root == just_right_root) or (belong_root == root):
+                is_parallel == True
+
+            continue
+
+        chapter_number_token = token
 
         if targeting_path == None:
             targeting_path = TokenPath()
@@ -99,7 +110,21 @@ def get_chapter_numbers(doc: Doc):
         else:
 
             targeting_path = TokenPath(linked_path=targeting_path)
-            targeting_path.is_swap_tail = token in parallel_expression_targets
+            targeting_path.is_swap_tail = is_parallel
+            is_parallel = False
+        # pararell_forwardがtrueならばanestorを辿らずコンティニュー
+        # ancestorを辿って、パスと最終的な倒置表現の可能性を決定
+        """
+        こんな感じの処理をrootを含むかどうか決定したあとに書く
+        if just_right_root_include_path != None and   just_right_root_include_path.root == targeting_path.include_root
+            just_right_root_include_path.nodes.pop()
+            just_right_root_include_path_is_reversible = False
+            just_right_root_include_path = targeting_path
+            
+
+            
+        """
+
         token_path_list.append(targeting_path)
 
         right_before_root: Optional[Token] = None
@@ -129,14 +154,14 @@ def get_chapter_numbers(doc: Doc):
                                 is_include_root = True
                 if not is_include_root:
                     continue
-            chapter_token = None
+            chapter_number_token = None
 
             if _check_is_chapter_number(ancestor):
-                chapter_token = ancestor
+                chapter_number_token = ancestor
             elif _check_token_is_chapter_word(ancestor):
                 canditate = doc[ancestor.i - 1]
                 if canditate != token and _check_is_chapter_number(canditate):
-                    chapter_token = canditate
+                    chapter_number_token = canditate
 
             elif ancestor.dep_ == 'nsubj':
                 index = ancestor.i - 1
@@ -153,12 +178,12 @@ def get_chapter_numbers(doc: Doc):
                         is_chapter or _check_token_is_chapter_word(check_target))
 
                     if is_chapter:
-                        chapter_token = token
+                        chapter_number_token = token
                         break
                 if not is_all_chapter_or_independent_token:
-                    chapter_token = None
+                    chapter_number_token = None
 
-            if chapter_token != None:
+            if chapter_number_token != None:
                 targeting_path.nodes.append(ancestor)
 
 
@@ -170,7 +195,7 @@ def _get_token_belongs_root(token: Token):
 
 type SKIP_COUNT = int
 type IS_CHAPTER_NUMBER = bool
-type IS_PARALELL = bool
+type IS_PARALELL_FORWARD = bool
 type IS_REVERSIBLE = bool
 
 漢数字一桁 = {'一', '二', '三', '四', '五', '六', '七', '八', '九'}
@@ -182,7 +207,7 @@ type IS_REVERSIBLE = bool
 # 返り値は先読みしたトークン数、条文の番号であるか、並行表現であるか、倒置表現かのフラグ
 
 
-def _check_is_chapter_number(token: Token) -> Tuple[SKIP_COUNT, IS_CHAPTER_NUMBER, IS_PARALELL, IS_REVERSIBLE]:
+def _check_is_chapter_number(token: Token) -> Tuple[SKIP_COUNT, IS_CHAPTER_NUMBER, IS_PARALELL_FORWARD, IS_REVERSIBLE]:
     skip_count = 0
     if token.pos == 'PROPN':
         if token.norm_[-1] != '条' or token.norm_ not in 漢数字一桁:
@@ -227,7 +252,28 @@ def _check_is_chapter_number(token: Token) -> Tuple[SKIP_COUNT, IS_CHAPTER_NUMBE
         skip_count -= 1
     return skip_count, is_chapter_level_word_continued, False, False
 
-    return skip_count, is_chapter_level_word_continued, ,
+
+# ループ中での並列表現の発見
+
+type IS_PARALELL_BEFORE = int
+type ROOT_BELONGS = Token
+
+
+def _check_paralell_in_loop(token: Token) -> Tuple[SKIP_COUNT, IS_PARALELL_BEFORE, Optional[ROOT_BELONGS]]:
+
+    if token.pos_ != 'PRON':
+        root_belongs = None
+        is_paralell_before = _check_token_is_pararell_meaning_word(
+            token) or _check_token_is_cc
+        if is_paralell_before:
+            root_belongs = _get_token_belongs_root(token=token)
+        return 0, is_paralell_before, root_belongs
+    if token.is_sent_end:
+        return 0, True, False, None
+    next_token = token.doc[token.i + 1]
+    if _check_token_is_cc(next_token) or _check_token_is_pararell_meaning_word(next):
+        return 1, True, True, _get_token_belongs_root(next_token)
+    return 1, False, False, None
 
 
 pararell_meaning_word = {'乃至', '叉', '又', '並び', '或い', '復', '複'}  # 　複はOCRの誤検知対策
