@@ -5,8 +5,8 @@ from pydoc import doc
 import re
 from sqlite3 import connect
 import token
-from turtle import mode
-from typing import Dict, Iterator, List, Optional, Set, Tuple, Union, Any
+from turtle import mode, position
+from typing import DefaultDict, Dict, Iterator, List, Optional, Set, Tuple, Union, Any
 
 from ginza import children
 from regex import T
@@ -24,7 +24,7 @@ chapter_grouping_word = set('編章節款目')
 
 chapter_level_word = "条項号"
 最大深さ = len(chapter_level_word)  # 条項号+イロハ
-章の区分と数値の変換表 = {chapter_level_word[i]               : i for i in range(len(chapter_level_word))}
+章の区分と数値の変換表 = {chapter_level_word[i]: i for i in range(len(chapter_level_word))}
 カタカナ一文字 = {'イ', 'ロ', 'ハ', 'ニ', 'ホ', 'ヘ', 'ト', 'チ', 'リ', 'ヌ', 'ル', 'ヲ', 'ワ', 'カ', 'ヨ', 'タ', 'レ', 'ソ', 'ツ', 'ネ', 'ナ', 'ラ', 'ム',
            'ウ', 'ヰ', 'ノ', 'オ', 'ク', 'ヤ', 'マ', 'ケ', 'フ', 'コ', 'エ', 'テ', 'ア', 'サ', 'キ', 'ユ', 'メ', 'ミ', 'シ', 'ヱ', 'ヒ', 'モ', 'セ', 'ス', 'ン'}
 chapter_level_set = set(chapter_level_word)
@@ -49,28 +49,6 @@ class TokenPath(TokenPathNodes):
         super().__init__()
 
 
-class DocCursor:
-    def __init__(self, doc: Doc) -> None:
-        self.doc = doc
-        self.limit = len(doc) - 1
-        self.index = 0
-
-    def has_next(self, step=0):
-        return self.index + step <= self.limit
-
-    def is_exist_next_next(self, token: Token):
-        return token.i <= self.limit
-
-    def step(self):
-        token = self.doc[self.index]
-        self.index += 1
-        return token
-
-    # ループのなかで、常にstepの後、has_nextとセットで呼ばれるのが前提
-    def get_next(self):
-        return self.doc[self.index]
-
-
 def extract_chapter_expressions(doc: Doc, law_dto_list: LawDTOList, model_name):
     pass
 
@@ -83,15 +61,15 @@ def get_chapter_numbers(doc: Doc):
     is_parallel = False
     parallel_expression_targets = set()
 
-    root_to_path_map: Dict[Token, List[Token]] = {}
+    root_to_path_map: DefaultDict[Token, Set[Token]] = defaultdict(set)
     token_path_list = []
 
     targeting_path: Optional[TokenPath] = None
     root: Optional[Token] = None
     just_right_root: Optional[Token] = None
-    doc_cursor = DocCursor(doc)
-    while doc_cursor.has_next():
-        token = doc_cursor.step()
+
+    for token in doc:
+
         if token.dep_ == 'ROOT':
             is_parallel = False
             just_right_root = root
@@ -189,34 +167,70 @@ def _get_token_belongs_root(token: Token):
         return token
     return list(token.ancestors)
 
-# token
+
+type SKIP_COUNT = int
+type IS_CHAPTER_NUMBER = bool
+type IS_PARALELL = bool
+type IS_REVERSIBLE = bool
+
+漢数字一桁 = {'一', '二', '三', '四', '五', '六', '七', '八', '九'}
+ゼロである可能性のある文字 = {'零', '〇', '○'}  # 　○(記号の丸)はOCR読み取りエラー対策
 
 
-def _check_is_chapter_number(token: Token, doc_cursor: DocCursor):
+# docからのループ中に見つかったtokenに対して、条文の番号かどうかチェックする。
+# チェックの際には回数や日時などの条文番号以外を排除するため、一定量先読みする必要がある。そのため、先読みの際の判定結果も一度に返す
+# 返り値は先読みしたトークン数、条文の番号であるか、並行表現であるか、倒置表現かのフラグ
 
-    if token.pos_ != 'NUM' and token.text not in カタカナ一文字 and token.norm_ != '〇':
-        return False
+
+def _check_is_chapter_number(token: Token) -> Tuple[SKIP_COUNT, IS_CHAPTER_NUMBER, IS_PARALELL, IS_REVERSIBLE]:
+    skip_count = 0
+    if token.pos == 'PROPN':
+        if token.norm_[-1] != '条' or token.norm_ not in 漢数字一桁:
+            return skip_count, False, False, False
+
+    if token.pos_ != 'NUM' and token.text not in カタカナ一文字:
+        return skip_count, False, False, False
     if token.text == '百' and token.doc.text[token.idx:token.idx + 5] == '百条委員会':
-        return False
-    if token.norm_.find('3') == 0 and token.idx >= 4:
+        return skip_count, False, False,
+    if token.norm_.find('3') == 0 and token.idx > 3:
+
         target_text = token.doc.text[token.idx - 4:token.idx]
         if スーパー301条対策のパターン.search(target_text) != None:
-            return False
 
-    return True
+            return skip_count, False, False, False
+
+    if token.is_sent_end == True:
+        return skip_count, True, False, False
+
+    skip_count = 1
+    next_token = token.doc[token.i + skip_count]
+
+    with (next_token.pos_ == 'NUM' or next_token.norm_ in ゼロである可能性のある文字) and next_token.is_sent_end == False:
+        skip_count += 1
+        next_token = token.doc[token.i + skip_count]
+    is_chapter_level_word_continued = False
+    if next_token.norm_ in chapter_level_set:
+        skip_count += 1
+
+        next_token = token.doc[token.i + skip_count]
+        is_chapter_level_word_continued = True
+
+    if _check_token_is_pararell_meaning_word(token=next_token):
+        return skip_count, True, True, False
+
+    if next_token.dep_ == 'case':
+        return skip_count, True, _check_token_is_pararell_case(token), next_token.norm_ == 'の'
+    if next_token.dep_ == 'punct' and next_token.norm_ != '。':
+        return skip_count, True, True, False
+    #
+    if next_token.pos_ == 'PRON':
+        skip_count -= 1
+    return skip_count, is_chapter_level_word_continued, False, False
+
+    return skip_count, is_chapter_level_word_continued, ,
 
 
-# 次のトークンをチェックして、
-def _check_next_token(doc_cursor: DocCursor, ste):
-    if not doc_cursor.has_next():
-        return False, True
-    next_token = doc_cursor.get_next()
-    if next_token.pos_ == 'case':
-        return token, next_token.norm_ == 'と',
-    if next_token.pos_ == 'punct' and next_token.norm_ != '。':
-
-
-pararell_meaning_word = {'乃至', '叉', '又', '並び'}
+pararell_meaning_word = {'乃至', '叉', '又', '並び', '或い', '復', '複'}  # 　複はOCRの誤検知対策
 
 
 def _check_token_is_cc(token: Token):
