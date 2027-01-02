@@ -226,7 +226,7 @@ type IS_REVERSIBLE = bool
 def _check_is_chapter_number(token: Token) -> Tuple[SKIP_COUNT, IS_CHAPTER_NUMBER, IS_PARALELL_FORWARD, IS_REVERSIBLE]:
     skip_count = 0
     if token.pos == 'PROPN':
-        if token.norm_[-1] != '条' or token.norm_ not in 漢数字一桁:
+        if token.norm_[-1] != '条' or token.norm_[:-1] not in 漢数字一桁:
             return skip_count, False, False, False
 
     if token.pos_ != 'NUM' and token.text not in カタカナ一文字:
