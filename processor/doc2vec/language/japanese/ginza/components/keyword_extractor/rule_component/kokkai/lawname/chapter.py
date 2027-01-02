@@ -25,8 +25,7 @@ chapter_grouping_word = set('編章節款目')
 
 chapter_level_word = "条項号"
 最大深さ = len(chapter_level_word)  # 条項号+イロハ
-章の区分と数値の変換表 = {chapter_level_word[i]
-    : i for i in range(len(chapter_level_word))}
+章の区分と数値の変換表 = {chapter_level_word[i]: i for i in range(len(chapter_level_word))}
 カタカナ一文字 = {'イ', 'ロ', 'ハ', 'ニ', 'ホ', 'ヘ', 'ト', 'チ', 'リ', 'ヌ', 'ル', 'ヲ', 'ワ', 'カ', 'ヨ', 'タ', 'レ', 'ソ', 'ツ', 'ネ', 'ナ', 'ラ', 'ム',
            'ウ', 'ヰ', 'ノ', 'オ', 'ク', 'ヤ', 'マ', 'ケ', 'フ', 'コ', 'エ', 'テ', 'ア', 'サ', 'キ', 'ユ', 'メ', 'ミ', 'シ', 'ヱ', 'ヒ', 'モ', 'セ', 'ス', 'ン'}
 chapter_level_set = set(chapter_level_word)
@@ -118,7 +117,7 @@ def get_chapter_numbers(doc: Doc):
             if child in paralell_expressions_set:
                 targeting_path.is_swap_tail = True
         if not is_exist_children and not chapter_number_token.is_sent_end:
-            for child in token.doc[token.i + 1]:
+            for child in token.doc[token.i + 1].children:
 
                 if child in paralell_expressions_set:
                     targeting_path.is_swap_tail = True
@@ -126,6 +125,11 @@ def get_chapter_numbers(doc: Doc):
         token_path_list.append(targeting_path)
 
         if is_parallel_forward:
+            paralell_expressions_set.add(chapter_number_token)
+            check_count = 0
+            while check_count < skip_count:
+                check_count += 1
+                paralell_expressions_set.add(token.doc[token.i + check_count])
 
             continue
 
